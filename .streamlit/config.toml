@@ -1,0 +1,18 @@
+[theme]
+base = "light"
+primaryColor = "#16a98e"
+backgroundColor = "#f4f5f0"
+secondaryBackgroundColor = "#fffefa"
+textColor = "#10232a"
+font = "sans-serif"
+headingFont = "sans-serif"
+codeFont = "monospace"
+baseRadius = "medium"
+buttonRadius = "medium"
+
+[server]
+maxUploadSize = 10
+enableStaticServing = true
+
+[client]
+showErrorDetails = "none"

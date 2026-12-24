@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 64" role="img" aria-labelledby="title">
+  <title id="title">CashPilot</title>
+  <rect width="64" height="64" rx="19" fill="#c8f16a"/>
+  <path d="M15 43h10l7-17 8 24 7-17h4" fill="none" stroke="#10232a" stroke-linecap="round" stroke-linejoin="round" stroke-width="4.2"/>
+  <path d="M42 16h8v8" fill="none" stroke="#10232a" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.3"/>
+  <path d="m50 16-9 9" fill="none" stroke="#10232a" stroke-linecap="round" stroke-width="3.3"/>
+  <circle cx="15" cy="43" r="2.8" fill="#16a98e"/>
+  <text x="82" y="43" fill="#f7f8f3" font-family="system-ui, sans-serif" font-size="29" font-weight="680" letter-spacing="-1.1">CashPilot</text>
+  <circle cx="242" cy="39" r="3.5" fill="#c8f16a"/>
+</svg>
