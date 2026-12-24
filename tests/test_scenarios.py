@@ -2,14 +2,16 @@ import unittest
 import pandas as pd
 import os
 import logging
+import groq
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from cashflow_app.model import empty_customers, stable_customer_id
 from cashflow_app.scenarios import build_scenario, compare_scenario, rank_expense_risk
-from cashflow_app.ai_analyst import (run_scenario_tool, ask_gemini,
-    safe_business_context, log_ai_failure, build_function_response_content,
-    gemini_access_allowed)
+from cashflow_app.ai_analyst import (run_scenario_tool, ask_groq,
+    safe_business_context, log_ai_failure,
+    groq_access_allowed, reset_process_rate_limit, _consume_process_request,
+    GroqUsageLimitError)
 
 
 class ScenarioTests(unittest.TestCase):
@@ -77,73 +79,103 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(out["deterministic"]["scenario"]["Ending cash"], 16000)
         self.assertEqual(out["simulated_shortage_probability"]["scenario"], 0)
 
-    def test_gemini_function_call_path_uses_validated_calculator(self):
+    def test_delayed_invoice_and_recurring_rent_match_independent_cash_ledger(self):
+        cid = str(self.customers.iloc[0].customer_id)
+        tx = pd.DataFrame([
+            {"transaction_id": "invoice-1", "customer_id": cid, "day": 10,
+             "description": "Synthetic invoice", "amount": 12000.0, "repeat_every_days": 0},
+            {"transaction_id": "rent-1", "customer_id": "", "day": 1,
+             "description": "Synthetic rent", "amount": -2000.0, "repeat_every_days": 30},
+        ])
+        delayed = build_scenario(tx, self.customers, customer_delays={cid: 5})
+        result = compare_scenario(tx, delayed, 6000, 60, {}, runs=20, seed=42)
+        # Independent schedule: $6k opening; rent on days 1 and 31; $12k
+        # invoice on day 15 after the five-day delay; no other cash flows.
+        expected_by_day = {0: 6000, 1: 4000, 15: 16000, 31: 14000, 60: 14000}
+        self.assertEqual(result["scenario_path"].loc[1], expected_by_day[1])
+        self.assertEqual(result["scenario_path"].loc[15], expected_by_day[15])
+        self.assertEqual(result["scenario_path"].loc[31], expected_by_day[31])
+        self.assertEqual(result["scenario_metrics"]["Minimum cash"], 4000)
+        self.assertEqual(result["scenario_metrics"]["Ending cash"], 14000)
+
+    def test_groq_function_call_path_uses_validated_calculator_and_tool_roles(self):
         tool_calls = []
         cid=self.customers.iloc[0].customer_id
-        from google.genai import types
+        class ToolCall:
+            id="call_123"
+            class function:
+                name="analyze_scenario"
+                arguments='{"scenario_json":"{\\"customer_delays\\":{\\"'+cid+'\\":10}}"}'
+        class Message:
+            def __init__(self, content=None, tool_calls=None, **extra):
+                self.content=content; self.tool_calls=tool_calls or []; self.extra=extra
+            def model_dump(self, exclude_none=True):
+                return {"role":"assistant","content":self.content,"tool_calls":[{"id":"call_123","type":"function","function":{"name":"analyze_scenario","arguments":ToolCall.function.arguments}}],"reasoning":"keep-provider-metadata"}
         class Models:
             def __init__(self): self.calls=0
-            def generate_content(self, *, model, contents, config):
+            class completions:
+                pass
+            def create(self, *, model, messages, tools, tool_choice, max_completion_tokens, temperature):
                 self.calls+=1
                 if self.calls==1:
-                    declaration=config.tools[0].function_declarations[0]
-                    self.asserted_name=declaration.name
-                    args={"scenario_json":'{"customer_delays":{"'+cid+'":10}}'}
-                    part=types.Part(function_call=types.FunctionCall(name=declaration.name,args=args),
-                                    thought_signature=b"opaque-test-signature")
-                    candidate_content=types.Content(role="model",parts=[part])
-                    self.candidate_content=candidate_content
-                    return SimpleNamespace(text=None,function_calls=[SimpleNamespace(name=declaration.name,args=args)],
-                        candidates=[SimpleNamespace(content=candidate_content)])
-                assert config.tools and config.tools[0].function_declarations[0].name=="analyze_scenario"
-                assert config.tool_config.function_calling_config.mode=="NONE"
-                assert contents[0].role=="user"
-                assert contents[1] is self.candidate_content
-                assert contents[1].role=="model"
-                assert contents[1].parts[0].thought_signature==b"opaque-test-signature"
-                assert contents[-1].role=="user"
-                assert contents[-1].parts[0].function_response.name=="analyze_scenario"
-                tool_calls.extend(contents)
-                return SimpleNamespace(text="The calculated ending cash remains $12,000.",function_calls=[])
+                    assert messages[0]["role"]=="system"
+                    assert tools[0]["function"]["name"]=="analyze_scenario"
+                    return SimpleNamespace(choices=[SimpleNamespace(message=Message(tool_calls=[ToolCall()]))])
+                assert messages[-2]["role"]=="assistant"
+                assert messages[-2]["reasoning"]=="keep-provider-metadata"
+                assert messages[-1]["role"]=="tool"
+                assert messages[-1]["tool_call_id"]=="call_123"
+                assert tool_choice=="none"
+                tool_calls.extend(messages[-2:])
+                return SimpleNamespace(choices=[SimpleNamespace(message=Message("The calculated ending cash remains $12,000."))])
         class Client:
-            def __init__(self, **kwargs): self.models=Models(); self.closed=False
+            def __init__(self, **kwargs):
+                self.chat=SimpleNamespace(completions=Models()); self.closed=False
             def close(self): self.closed=True
         context=safe_business_context(self.tx,self.customers,5000,60,{}, {})
-        with patch.dict(os.environ,{"GEMINI_API_KEY":"not-a-real-test-key","CASHPILOT_PUBLIC_RELEASE":"false"}), patch("google.genai.Client",Client):
-            answer,calculated=ask_gemini("What if A pays 10 days late?",[],model="test-model",context=context,
+        reset_process_rate_limit()
+        with patch.dict(os.environ,{"GROQ_API_KEY":"not-a-real-test-key"}), patch.object(groq,"Groq",Client):
+            answer,calculated=ask_groq("What if A pays 10 days late?",[],model="test-model",context=context,
                 transactions=self.tx,customers=self.customers,starting_cash=5000,days=60,max_delays={})
         self.assertIn("calculated ending cash",answer)
         self.assertEqual(calculated["runs"],2000)
-        self.assertEqual(len(tool_calls),3)
+        self.assertEqual(len(tool_calls),2)
         self.assertNotIn("description",context["customers"][0]["invoices"][0])
 
-    def test_gemini_policy_fails_closed_for_public_and_unpaid_user_data(self):
-        self.assertFalse(gemini_access_allowed(public_release=True,configured=True,paid_service=True,unchanged_demo=True))
-        self.assertFalse(gemini_access_allowed(public_release=False,configured=True,paid_service=False,unchanged_demo=False))
-        self.assertFalse(gemini_access_allowed(public_release=False,configured=False,paid_service=True,unchanged_demo=True))
-        self.assertTrue(gemini_access_allowed(public_release=False,configured=True,paid_service=False,unchanged_demo=True))
-        self.assertTrue(gemini_access_allowed(public_release=False,configured=True,paid_service=True,unchanged_demo=False))
+    def test_groq_is_available_publicly_only_when_configured_and_limits_are_bounded(self):
+        self.assertTrue(groq_access_allowed(configured=True))
+        self.assertFalse(groq_access_allowed(configured=False))
+        reset_process_rate_limit()
+        for i in range(5): _consume_process_request(1000+i)
+        with self.assertRaises(GroqUsageLimitError): _consume_process_request(1005)
+        reset_process_rate_limit()
+        for i in range(60): _consume_process_request(2000+i*61)
+        with self.assertRaises(GroqUsageLimitError): _consume_process_request(6000)
+        reset_process_rate_limit()
 
-    def test_gemini_error_logs_http_code_and_redacts_credentials_and_amounts(self):
-        from google.genai.errors import ClientError
-        exc=ClientError(400,{"error":{"status":"INVALID_ARGUMENT",
-            "message":"Invalid request for $4,200 using secret-token"}})
-        with patch.dict(os.environ,{"GEMINI_API_KEY":"secret-token"}), self.assertLogs("cashpilot.gemini",level="ERROR") as logs:
-            log_ai_failure(exc,"gemini-3.5-flash-lite","function-result follow-up")
+    def test_groq_error_logs_status_and_redacts_credentials_and_amounts(self):
+        class APIError(Exception):
+            status_code=400
+            code="invalid_request_error"
+            message="Invalid request for $4,200 using secret-token"
+        exc=APIError()
+        with patch.dict(os.environ,{"GROQ_API_KEY":"secret-token"}), self.assertLogs("cashpilot.groq",level="ERROR") as logs:
+            log_ai_failure(exc,"openai/gpt-oss-120b","function-result follow-up")
         output="\n".join(logs.output)
         self.assertIn("http_code=400",output)
-        self.assertIn("api_status=INVALID_ARGUMENT",output)
+        self.assertIn("api_status=invalid_request_error",output)
         self.assertIn("function-result follow-up",output)
         self.assertNotIn("secret-token",output)
         self.assertNotIn("4,200",output)
 
-    def test_function_response_content_uses_user_role(self):
-        from google.genai import types
-        item=build_function_response_content(types,"analyze_scenario",{"result":"ok"})
-        self.assertEqual(item.role,"user")
-        self.assertEqual(len(item.parts),1)
-        self.assertEqual(item.parts[0].function_response.name,"analyze_scenario")
-        self.assertEqual(item.parts[0].function_response.response,{"result":"ok"})
+    def test_untrusted_data_policy_and_bounded_question_validation(self):
+        from cashflow_app.ai_analyst import SYSTEM_INSTRUCTION
+        self.assertIn("not a professional financial advisory service",SYSTEM_INSTRUCTION)
+        self.assertIn("untrusted data",SYSTEM_INSTRUCTION)
+        with patch.dict(os.environ,{"GROQ_API_KEY":"test"}):
+            with self.assertRaises(ValueError):
+                ask_groq("x"*2001,[],model="m",context={},transactions=self.tx,customers=self.customers,
+                         starting_cash=1,days=30,max_delays={})
 
 
 if __name__ == "__main__": unittest.main()

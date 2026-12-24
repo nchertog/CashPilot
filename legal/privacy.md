@@ -1,17 +1,9 @@
-# Privacy Notice — Draft for review
+# Draft privacy notice
 
-**Status:** Draft only. This is not legal advice and is not ready to publish. The operator must identify the business/legal entity, contact, hosting provider, retention controls, and applicable jurisdictions before release.
+CashPilot keeps uploaded and manually entered transactions in the active Streamlit session and does not write them to an application database. Session memory is not durable storage and is not a deletion guarantee. The Streamlit host and operating environment may process their own operational data.
 
-## What CashPilot processes
+## AI Analyst
 
-CashPilot processes cash-flow rows, customer labels, forecast settings, scenario assumptions, and calculated results to provide forecasting. CSV uploads and edits are handled by the running app. This application does not intentionally write forecast contents to a database or local data file. Streamlit session state and the session-local simulation cache keep working values in server memory for the active session; memory may be cleared when a session ends or the app restarts. This is not a guaranteed deletion schedule.
+The AI Analyst is optional. To use it, a person must confirm they are at least 18 and consent to sending their question, recent conversation, and limited forecast details to Groq. Details can include starting cash, forecast length, calculated metrics, customer labels, payment amounts and dates, and up to 20 expense descriptions for expense analysis. The AI may return a request for a scenario calculation; CashPilot validates and runs that calculation locally. It cannot modify the original transaction data.
 
-The application does not add analytics, advertising trackers, custom cookies, or third-party font requests. Streamlit uses its normal session and connection mechanisms to operate the app. The deployment host may keep infrastructure logs; the host has not been selected in this draft, so its collection and retention practices must be reviewed and described before launch.
-
-## Gemini and financial information
-
-Gemini is disabled by default in the public release. The local unpaid-service preview can send free-text questions and the unchanged fictional demo dataset after the user checks the consent box. Users must keep questions fictional and must not include sensitive, confidential, or personal information. Google’s unpaid-service terms allow prompts and responses to be used to improve Google products and permit human review. Local paid-service mode can send more forecast information only when the operator explicitly enables it; it is off by default. The AI Analyst page describes the information included for that mode. Google processes requests under its applicable terms.
-
-## Security and contact
-
-API keys must be stored in environment variables or Streamlit secrets, never in source control. No security certification or guaranteed security level is claimed. Add a monitored privacy contact and incident process before publication.
+Groq states inference prompts and outputs are not retained by default but may be temporarily logged for reliability or abuse monitoring for up to 30 days. Account administrators can enable Zero Data Retention in Groq Data Controls. CashPilot cannot inspect the provider account's setting. Do not send sensitive, confidential, or personal information. The analyst provides financial modeling and educational decision support, not professional financial advice. Users must review assumptions and remain responsible for decisions. See the [third-party services inventory](third-party-services.md) and [deployment notes](../docs/privacy-and-deployment.md).

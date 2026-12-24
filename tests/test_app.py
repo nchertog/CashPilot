@@ -119,14 +119,15 @@ class CashPilotAppTests(unittest.TestCase):
         self.assertEqual(len(self.app.session_state["customers"]), 3)
         self.assertEqual(len(self.app.exception), 0)
 
-    def test_public_ai_is_disabled_and_simulation_cache_is_session_local(self):
-        with patch.dict(os.environ, {"CASHPILOT_PUBLIC_RELEASE": "true", "GEMINI_API_KEY": "test-only"}):
+    def test_public_ai_is_available_after_confirmation_and_simulation_cache_is_session_local(self):
+        with patch.dict(os.environ, {"CASHPILOT_PUBLIC_RELEASE": "true", "GROQ_API_KEY": "test-only"}):
             public_app = AppTest.from_file(APP_PATH, default_timeout=30).run()
             click_label(public_app, "Try a Demo")
             public_app.button(key="nav_AI Analyst").click().run()
-            self.assertTrue(any("Gemini is off in this public release" in item.value for item in public_app.markdown))
-            self.assertEqual(len(public_app.chat_input), 0)
-            self.assertEqual(len(public_app.checkbox), 0)
+            self.assertEqual(len(public_app.chat_input), 1)
+            self.assertTrue(any("professional financial advice" in item.value for item in public_app.caption))
+            self.assertFalse(public_app.session_state["ai_age_confirmed"])
+            self.assertFalse(public_app.session_state["ai_consent"])
             self.assertEqual(len(public_app.exception), 0)
 
         first = AppTest.from_file(APP_PATH, default_timeout=30).run()
@@ -137,10 +138,9 @@ class CashPilotAppTests(unittest.TestCase):
         second_cache = second.session_state["simulation_cache"]
         self.assertIsNot(first_cache, second_cache)
 
-    def test_local_demo_has_free_text_chat_and_optional_suggestions(self):
+    def test_local_chat_has_free_text_and_optional_suggestions(self):
         with patch.dict(os.environ, {"CASHPILOT_PUBLIC_RELEASE": "false",
-                                    "CASHPILOT_GEMINI_PAID_SERVICE": "false",
-                                    "GEMINI_API_KEY": "test-only-not-a-real-key"}):
+                                    "GROQ_API_KEY": "test-only-not-a-real-key"}):
             local_app = AppTest.from_file(APP_PATH, default_timeout=30).run()
             click_label(local_app, "Try a Demo")
             local_app.button(key="nav_AI Analyst").click().run()
@@ -150,9 +150,9 @@ class CashPilotAppTests(unittest.TestCase):
                              "Ask a financial question about this forecast…")
             suggested = [button.label for button in local_app.button if button.key.startswith("ai_suggest_")]
             self.assertEqual(len(suggested), 4)
-            self.assertTrue(any("ask any question" in item.value.casefold() for item in local_app.info))
-            # Consent is still required before an actual request can be submitted.
+            # Age confirmation and consent remain required before an actual request.
             self.assertFalse(local_app.session_state["ai_consent"])
+            self.assertFalse(local_app.session_state["ai_age_confirmed"])
 
 
 if __name__ == "__main__":

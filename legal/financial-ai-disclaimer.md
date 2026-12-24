@@ -1,9 +1,5 @@
-# Financial and AI Disclaimer — Draft for review
+# Financial modeling and AI notice
 
-**Status:** Draft only. Obtain legal and financial-services review before publication.
+CashPilot is a financial modeling, scenario analysis, and educational decision-support application. It is not a professional financial advisory service. Forecasts and Monte Carlo results depend on entered data and stated modeling assumptions. The AI Analyst can make mistakes or omit relevant context.
 
-CashPilot provides estimates for planning and educational use. Results depend on user-provided expected cash flows and assumptions. A deterministic forecast applies those expected values and dates. Monte Carlo results model customer payment delays using the configured maximum delay and the application’s documented sampling rules. Neither output guarantees future cash availability.
-
-CashPilot is not a bank, accountant, tax adviser, attorney, investment adviser, or lender. It does not provide accounting, tax, legal, lending, investment, or other regulated professional advice. Do not use a result as the sole basis for hiring, borrowing, paying, or other material decisions. Verify inputs and discuss important decisions with qualified advisers.
-
-Gemini responses are AI-generated interpretations. Calculated figures shown by CashPilot come from the local calculation engine; explanations may be incomplete or wrong. Review the underlying assumptions and calculations independently.
+Calculated figures are produced by CashPilot's Python financial engine. AI-generated explanations are interpretations of those figures and scenario assumptions; they are not professional recommendations. Review the assumptions, forecast, and calculated results independently. Users remain responsible for business decisions.

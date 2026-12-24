@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 from uuid import uuid4
 import altair as alt
 import numpy as np
@@ -13,8 +14,8 @@ from cashflow_app.model import (
     validate_transactions,
 )
 from cashflow_app.scenarios import build_scenario, compare_scenario
-from cashflow_app.ai_analyst import (DEFAULT_MODEL, api_key, ask_gemini,
-                                    gemini_access_allowed, log_ai_failure, safe_business_context)
+from cashflow_app.ai_analyst import (DEFAULT_MODEL, api_key, ask_groq,
+                                    groq_access_allowed, log_ai_failure, safe_business_context)
 
 DOLLAR = chr(36)
 def currency(value: float) -> str:
@@ -125,6 +126,8 @@ defaults["scenario"] = {"customer_delays": {}, "invoice_delays": {}, "payment_re
                         "new_customers": [], "new_payments": [], "unexpected_expenses": [], "hires": []}
 defaults["ai_messages"] = []
 defaults["ai_consent"] = False
+defaults["ai_age_confirmed"] = False
+defaults["ai_request_timestamps"] = []
 for k,v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
@@ -175,6 +178,7 @@ def commit_data(tx, customers, source):
         "new_customers":[],"new_payments":[],"unexpected_expenses":[],"hires":[]}
     st.session_state.ai_messages=[]
     st.session_state.ai_consent=False
+    st.session_state.ai_age_confirmed=False
 
 
 def map_and_preview(upload,key_prefix):
@@ -561,38 +565,16 @@ if page=="Scenario Analysis":
     except ValueError as exc: st.error(f"Please check this scenario: {exc}")
     st.stop()
 if page=="AI Analyst":
-    st.markdown('<div class="ai-hero"><div class="eyebrow">THE CASH PILOT ANALYST</div><h1>Financial analysis grounded in your forecast.</h1><p>Ask about liquidity risk, payment timing, or a proposed change. CashPilot calculates scenarios; Gemini explains the modeled results.</p></div>',unsafe_allow_html=True)
-    public_release=os.getenv("CASHPILOT_PUBLIC_RELEASE","true").strip().casefold() in ("1","true","yes","on")
-    paid_service=os.getenv("CASHPILOT_GEMINI_PAID_SERVICE","false").strip().casefold() in ("1","true","yes","on")
+    st.markdown('<div class="ai-hero"><div class="eyebrow">THE CASH PILOT ANALYST</div><h1>Financial analysis grounded in your forecast.</h1><p>Ask about liquidity risk, payment timing, or a proposed change. CashPilot calculates scenarios; Groq explains the modeled results.</p></div>',unsafe_allow_html=True)
     configured=bool(api_key())
-    if public_release:
-        st.markdown('<div class="ai-offline"><div class="ai-orbit">✳</div><div><strong>Gemini is off in this public release.</strong><span>Your forecast and scenario tools remain available. For a local preview with the fictional demo, set <code>CASHPILOT_PUBLIC_RELEASE=false</code>. Details are in the draft Third-Party Services notice.</span></div></div>',unsafe_allow_html=True)
-        st.stop()
-    demo_tx,demo_people=demo_data()
-    # Local unpaid access is limited to the original synthetic business. Keep
-    # editable forecast inputs and hypothetical scenario assumptions out of
-    # that allowance: they may contain real information even in demo mode.
-    unmodified_demo=(st.session_state.active_dataset=="demo" and tx.equals(demo_tx) and
-        st.session_state.customers.reset_index(drop=True).equals(demo_people) and cash==18000.0 and days==90 and
-        not any(bool(value) for value in st.session_state.scenario.values()))
-    local_demo_access=(not public_release and unmodified_demo and not paid_service)
-    live_access=gemini_access_allowed(public_release=public_release,configured=configured,
-        paid_service=paid_service,unchanged_demo=local_demo_access)
+    live_access=groq_access_allowed(configured=configured)
     if not configured:
-        st.info("Gemini is not configured. CashPilot forecasting and scenarios work without it. Set GEMINI_API_KEY to enable local demo analysis.")
-    elif not paid_service and not unmodified_demo:
-        st.info("For privacy, Gemini is available in local preview only with the unchanged fictional demo. User-entered or uploaded forecast data is never sent under the unpaid-service setting.")
-    elif local_demo_access:
-        st.info("Local demo mode: ask any question about the unchanged fictional example. Your question and synthetic forecast context are sent to Gemini after consent. Do not include real, confidential, or personal business information.")
-    elif paid_service:
-        st.caption("Local paid-service mode is enabled by the operator. Review Google’s terms and obtain consent before sending forecast details.")
-    consent=st.checkbox("I agree to send the limited forecast details shown below to Google Gemini for this conversation.",key="ai_consent")
-    if paid_service and not public_release:
-        st.caption("After consent, CashPilot sends the question, starting cash, forecast length, calculated metrics, customer labels and payment amounts/days, and any scenario assumptions needed for the calculation. Expense questions can include up to 20 expense descriptions and amounts. Google processes this information. Transaction descriptions are treated as untrusted data.")
-    else:
-        st.caption("Your message, recent conversation, and the limited forecast details shown above are sent to Google Gemini after consent. In local demo mode, the forecast is fictional; keep your question fictional too. Google’s unpaid service may use prompts and responses to improve its products, and human reviewers may process them.")
-    if live_access and consent:
-        st.success("Gemini is available for this session.")
+        st.info("Groq is not configured. Forecasting and scenarios remain available. Add GROQ_API_KEY to enable the AI Analyst.")
+    age_ok=st.checkbox("I confirm that I am 18 or older.",key="ai_age_confirmed")
+    consent=st.checkbox("I agree to send my question, recent chat, and limited forecast details to Groq for this conversation.",key="ai_consent")
+    st.caption("CashPilot provides financial modeling and educational decision support, not professional financial advice. After consent, your question, recent chat, starting cash, forecast metrics, customer payment dates and amounts, and relevant expense labels may be sent to Groq. Groq says inference data is not retained by default but may be logged for reliability or abuse prevention for up to 30 days. Review results yourself and do not include sensitive, confidential, or personal information.")
+    if live_access and consent and age_ok:
+        st.success("Groq is available for this session.")
     for msg in st.session_state.ai_messages:
         with st.chat_message(msg["role"]): st.markdown(msg["content"])
         if msg.get("calculated"):
@@ -607,11 +589,19 @@ if page=="AI Analyst":
     question=st.chat_input("Ask a financial question about this forecast…") if live_access else None
     question=question or chosen
     if question:
-        if not consent: st.warning("Please agree before any forecast details are sent to Gemini.")
-        elif not live_access: st.error("Gemini is unavailable in this privacy mode. Forecasting and scenario calculations are still available.")
+        if not age_ok: st.warning("Confirm that you are 18 or older before using the AI Analyst.")
+        elif not consent: st.warning("Please agree before your question and limited forecast details are sent to Groq.")
+        elif not live_access: st.error("Groq is not configured. Forecasting and scenario calculations remain available.")
         else:
+            now=time.time()
+            recent=[stamp for stamp in st.session_state.ai_request_timestamps if now-stamp<86400]
+            minute_count=sum(now-stamp<60 for stamp in recent)
+            if len(recent)>=10 or minute_count>=2:
+                st.warning("AI usage is limited to 2 questions per minute and 10 per day for this session. Please try again later.")
+                st.stop()
+            st.session_state.ai_request_timestamps=recent+[now]
             st.session_state.ai_messages.append({"role":"user","content":question})
-            model=os.getenv("GEMINI_MODEL",DEFAULT_MODEL)
+            model=os.getenv("GROQ_MODEL",DEFAULT_MODEL)
             with st.spinner("Reviewing your forecast…"):
                 try:
                     _,ai_minima=cached_paths(tx,cash,days,delays)
@@ -620,12 +610,16 @@ if page=="AI Analyst":
                     context=safe_business_context(tx,st.session_state.customers,cash,days,ai_metrics,delays,include_expenses=expense_question)
                     active_scenario=st.session_state.scenario
                     context["active_scenario"]={k:v for k,v in active_scenario.items() if v}
-                    answer,calculated=ask_gemini(question,st.session_state.ai_messages[:-1],model=model,context=context,
+                    answer,calculated=ask_groq(question,st.session_state.ai_messages[:-1],model=model,context=context,
                         transactions=tx,customers=st.session_state.customers,starting_cash=cash,days=days,max_delays=delays)
                     st.session_state.ai_messages.append({"role":"assistant","content":answer,"calculated":calculated})
                 except Exception as exc:
                     log_ai_failure(exc,model)
-                    st.session_state.ai_messages.append({"role":"assistant","content":f"I couldn't reach Gemini just now ({type(exc).__name__}). Your forecast is safe. Please try again in a moment."})
+                    if type(exc).__name__ == "GroqUsageLimitError":
+                        user_message=str(exc)
+                    else:
+                        user_message=f"I couldn't complete the Groq request ({type(exc).__name__}). Your forecast is safe. Please try again shortly."
+                    st.session_state.ai_messages.append({"role":"assistant","content":user_message})
             st.rerun()
     if st.session_state.ai_messages and st.button("Clear conversation",key="clear_ai"):
         st.session_state.ai_messages=[]; st.rerun()

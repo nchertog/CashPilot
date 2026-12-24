@@ -1,41 +1,31 @@
-# Privacy and deployment safeguards
+# Privacy and deployment notes
 
-CashPilot is a local portfolio application. This document describes its current controls and the work that remains before any public deployment. It is not a security certification or legal advice.
+CashPilot is financial modeling and educational decision support. It is not a professional financial advisory service. This document describes the current data flow and safeguards; it is not a security certification or legal advice.
 
-## Local data handling
+## Groq AI Analyst data flow
 
-- Transaction tables, customer labels, forecast settings, and scenario assumptions are held in the active Streamlit session. Simulation results are cached in that session (up to eight calculation variants).
-- The application does not write forecast records to a database or local data file. Session memory is not durable storage and is not a deletion guarantee.
-- Streamlit and the selected deployment host may have their own operational logs, connection state, backups, and retention behavior. Review the actual host configuration before deployment.
-- CSV uploads are limited to 10 MB by the current Streamlit configuration.
-- CashPilot does not add analytics, advertising, payment processing, a database, or external font requests.
+When the user confirms they are 18 or older, consents, and submits a question, CashPilot sends the question, recent conversation, and a compact forecast context to Groq's Chat Completions API. The context can include starting cash, forecast duration, aggregate metrics, customer names and IDs, payment dates and amounts, and up to 20 expense descriptions for expense questions. Transaction labels and descriptions are marked as untrusted data. The AI tool call returns scenario assumptions; Python validates and calculates them locally. Original transaction data is not modified.
 
-## Gemini modes and data sent
+The Analyst is available locally and in public-release mode when `GROQ_API_KEY` is configured. Users must be 18 or older. They must consent before sending a question. The app identifies CashPilot as educational decision support, distinguishes modeled calculations from interpretation, and leaves business decisions to users. Do not submit sensitive, confidential, or personal information.
 
-Public-release mode is fail-closed: `CASHPILOT_PUBLIC_RELEASE` defaults to `true`, and Gemini is not available even when a credential is present.
+Groq states that inference prompts and outputs are not retained by default, but may be temporarily logged for reliability or abuse monitoring for up to 30 days. An organization administrator can enable Zero Data Retention in Groq Data Controls; CashPilot cannot inspect or set that account option. Review [Groq's data policy](https://console.groq.com/docs/your-data) and [Services Agreement](https://console.groq.com/docs/legal/services-agreement) for current terms. Groq's agreement says its AI Model Services should not be used for professional financial advice; CashPilot is designed to calculate and explain user-specified modeled outcomes for educational decision support, not issue authoritative advice.
 
-For local development, set `CASHPILOT_PUBLIC_RELEASE=false`. With the unchanged fictional demo and unpaid-service setting, the user must check the consent box before a Gemini request. The free-text prompt and recent conversation are sent along with a capped synthetic forecast context. A user must keep the question fictional too. Google’s unpaid-service terms state that prompts and responses may be used to improve Google products and may be reviewed by people. Do not send sensitive, confidential, or personal information through unpaid service.
+## Request limits
 
-Local paid-service mode is separately controlled by `CASHPILOT_GEMINI_PAID_SERVICE=true`. This is an operator attestation, not billing verification. It can send user-entered forecast details after consent. Paid API use can incur charges; this project does not enable billing. Before using that mode, verify the billing project, model quota, data flow, user disclosures, and applicable Google terms.
+- Per session: 2 submitted questions per minute and 10 per day. Counters remain when changing datasets or clearing chat during the Streamlit session.
+- Per server process: 5 provider API calls per minute and 60 per day. A scenario answer can use two provider calls (initial tool request and explanation).
+- Questions are limited to 2,000 characters; recent history is capped at eight user/assistant turns; forecast context is capped at 4,000 characters.
+- At most one scenario tool call is accepted per answer. Scenario JSON is capped at 6,000 characters and simulations are capped at 2,000 runs.
+- SDK retries are disabled and requests time out after 30 seconds.
 
-## Request and computation bounds
+These controls are in-process, not shared across multiple app workers or replicas. A public multi-instance deployment needs a shared limiter and stronger abuse controls. The application-level caps are below the published Groq Free Plan GPT-OSS-120B limits shown in Groq's rate-limit documentation, but Groq limits can vary by account and change. Check your account's current limit page. This project does not enable paid billing.
 
-- Questions are limited to 2,000 characters; the prompt includes at most eight previous user/assistant turns.
-- Forecast context is capped at 4,000 characters, and expense questions include at most 20 expense rows.
-- Gemini can make at most one scenario tool call per answer. Scenario JSON is limited to 6,000 characters; the tool validates inputs and caps simulations at 2,000 runs.
-- The local client uses a 30-second request timeout and two SDK attempts.
-- The app has no shared cross-instance public rate limiter. Public Gemini remains off; these process-local controls are not sufficient to protect an unrestricted public endpoint.
+## Credentials and logs
 
-## Credential and log handling
+Set `GROQ_API_KEY` in the process environment or `.streamlit/secrets.toml` (ignored by Git). The model is configurable with `GROQ_MODEL` and defaults to `openai/gpt-oss-120b`. Never commit credentials. Developer logs include a sanitized stage, exception type, status code, model name, and stack frames. They do not include prompt bodies, financial context, or local variables; likely amounts, emails, and credential values are redacted. Review hosting logs and access controls separately.
 
-Provide `GEMINI_API_KEY` or `GOOGLE_API_KEY` through the process environment or Streamlit secrets. Never commit a key. `.streamlit/secrets.toml` is ignored by Git. The default model can be changed with `GEMINI_MODEL`.
+## Before public deployment
 
-Developer-side Gemini logs record sanitized request stage, exception type, HTTP/API status, model, and stack frames. They do not intentionally log prompts, financial records, or locals; credential-like values and likely personal numeric values are redacted. Operators still need to review host-level logging and access controls.
+A public deployment still needs operator review of Groq's current terms and Data Controls, hosting retention, authentication/abuse prevention, a shared rate limiter across instances, key rotation, accessibility, incident response, and publication-ready privacy and terms disclosures. The app's age confirmation and in-process limits do not replace those controls. This work does not deploy the app or enable billing.
 
-## Public deployment checklist
-
-The project does not enable public Gemini. Before reconsidering that restriction, an operator should review Google’s current [Gemini API Additional Terms](https://ai.google.dev/gemini-api/terms), the [Prohibited Use Policy](https://policies.google.com/terms/generative-ai/use-policy), available regions, age requirements, and whether the API project is on paid service. Google’s terms state that the API is paid only when accessed through a Cloud project associated with an active billing account; that status is not inferred by this app.
-
-A production design also needs authentication/abuse controls, shared rate and spend limits, key rotation, data minimization, incident response, provider and hosting retention review, and publication-ready privacy/terms disclosures. No billing or public access has been activated in this project.
-
-Related draft notices: [`privacy.md`](../legal/privacy.md), [`third-party-services.md`](../legal/third-party-services.md), [`terms.md`](../legal/terms.md), and [`financial-ai-disclaimer.md`](../legal/financial-ai-disclaimer.md).
+Related notices: [Privacy](../legal/privacy.md), [Third-party services](../legal/third-party-services.md), [Terms](../legal/terms.md), and [AI decision-support notice](../legal/financial-ai-disclaimer.md).

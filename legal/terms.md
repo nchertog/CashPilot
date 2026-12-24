@@ -1,7 +1,5 @@
-# Terms of Use — Draft for review
+# Draft terms of use
 
-**Status:** Draft only. Have qualified counsel adapt this document before publication. It does not identify the operator, governing law, dispute venue, or required consumer/business terms.
+CashPilot is provided for financial modeling, scenario analysis, and educational decision support. It is not professional financial, accounting, tax, or legal advice. Forecasts depend on information and assumptions supplied by the user; results may be incomplete or inaccurate. Users are responsible for reviewing results and making their own decisions.
 
-CashPilot is a planning tool. Use is subject to applicable law and the operator’s final published terms. The service is provided without a promise that forecasts, scenarios, or AI outputs are complete, accurate, or suitable for a particular decision. The operator must add its legal name, contact details, acceptable-use rules, availability terms, limitation language, and jurisdiction-specific terms before launch.
-
-Users are responsible for the quality and authorization of information they enter. Do not submit information you are not entitled to use. Gemini availability and processing are also subject to Google’s terms. The AI Analyst is disabled by default in the public release.
+Users are responsible for the quality and authorization of information they enter. The optional AI Analyst requires users to confirm they are 18 or older and consent to sending a question, recent conversation, and limited forecast context to Groq. Do not send sensitive, confidential, or personal information. Groq processing is subject to its current [Services Agreement](https://console.groq.com/docs/legal/services-agreement) and [data policy](https://console.groq.com/docs/your-data). See the [privacy notice](privacy.md) and [financial AI notice](financial-ai-disclaimer.md).
